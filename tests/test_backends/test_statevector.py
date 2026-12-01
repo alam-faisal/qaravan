@@ -555,6 +555,16 @@ def test_apply_pauli_sum_matches_the_dense_matvec():
     )
 
 
+def test_apply_pauli_sum_of_a_real_vector_matches_the_dense_matvec():
+    """Catches the image of a real vector being scaled in place by a complex phase."""
+    num_sites = 6
+    pauli_sum = _mixed_pauli_sum(num_sites)
+    vector = np.random.default_rng(2).normal(size=2**num_sites)
+    np.testing.assert_allclose(
+        apply_pauli_sum(pauli_sum, vector), pauli_sum.to_matrix() @ vector, atol=1e-12
+    )
+
+
 @pytest.mark.parametrize("num_particles", [1, 3, 5])
 def test_apply_pauli_sum_in_a_sector_matches_the_sector_matrix(num_particles):
     """The sector path must agree with to_sector_matrix, whose own reference is dense-slice."""

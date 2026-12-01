@@ -165,10 +165,15 @@ def apply_pauli_sum(
     out = np.zeros(len(basis), dtype=complex)
     for term in pauli_sum.terms:
         x_mask, z_mask, n_y = term.bitmasks()
-        phase = term.coeff * (1j**n_y) * (-1.0) ** np.bitwise_count(basis & z_mask)
+        odd = (np.bitwise_count(basis & z_mask) & 1).astype(bool)
         if sector is None:
-            out[basis ^ x_mask] += phase * vector
+            # (P v)_j = coeff·i^n_Y·(-1)^popcount(x&z)·(-1)^popcount(j&z)·v[j^x]
+            image = vector[basis ^ x_mask].astype(complex, copy=False)
+            image *= term.coeff * (1j**n_y) * (-1) ** (x_mask & z_mask).bit_count()
+            np.negative(image, out=image, where=odd)
+            out += image
             continue
+        phase = term.coeff * (1j**n_y) * np.where(odd, -1.0, 1.0)
         images = basis ^ x_mask
         rows = np.searchsorted(basis, images).clip(0, len(basis) - 1)
         inside = basis[rows] == images

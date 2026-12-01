@@ -5,11 +5,12 @@ import pytest
 from qaravan.backends.statevector import (
     Statevector,
     StatevectorSimulator,
+    apply_pauli_rotation,
     apply_pauli_sum,
 )
 from qaravan.core.base import IncompatibleNoiseError, IncompatibleStateError, NoiseModel
 from qaravan.core.circuit import Circuit
-from qaravan.core.gates import CNOT, H
+from qaravan.core.gates import CNOT, RZ, H
 from qaravan.core.noise import PauliNoise
 from qaravan.core.observable import LocalOp, Magnetization
 from qaravan.core.pauli import PauliString, PauliSum
@@ -576,3 +577,46 @@ def test_apply_pauli_sum_in_a_sector_matches_the_sector_matrix(num_particles):
         pauli_sum.to_sector_matrix(sector) @ vector,
         atol=1e-12,
     )
+
+
+# ---------------------------------------------------------------------------
+# apply_pauli_rotation
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "string, coeff", [("XYZIY", 1.0), ("IIZII", -0.5), ("YYIXZ", 2.0), ("IIIII", 1.0)]
+)
+def test_apply_pauli_rotation_matches_dense_expm(string, coeff):
+    """Catches a wrong sign, Y phase, bit order or coefficient scaling, against expm(-iθP) on a complex vector."""
+    from scipy.linalg import expm
+
+    theta = 0.37
+    pauli = PauliString(string, coeff)
+    rng = np.random.default_rng(2)
+    vector = rng.normal(size=2**5) + 1j * rng.normal(size=2**5)
+    np.testing.assert_allclose(
+        apply_pauli_rotation(pauli, theta, vector),
+        expm(-1j * theta * pauli.to_matrix()) @ vector,
+        atol=1e-12,
+    )
+
+
+def test_apply_pauli_rotation_of_z_matches_the_rz_gate():
+    """Pins the angle convention to Qaravan's own RZ(θ) = exp(-iθZ), not exp(-iθZ/2)."""
+    theta = 0.37
+    state = Statevector(3, random_seed=4)
+    by_gate = (
+        StatevectorSimulator(Circuit([RZ(1, theta)], num_sites=3), state)
+        .run()
+        .to_array()
+    )
+    by_rotation = apply_pauli_rotation(
+        PauliString("IZI"), theta, state.to_array().reshape(-1)
+    )
+    np.testing.assert_allclose(by_rotation, by_gate.reshape(-1), atol=1e-12)
+
+
+def test_apply_pauli_rotation_rejects_a_non_hermitian_generator():
+    with pytest.raises(ValueError, match="Hermitian"):
+        apply_pauli_rotation(PauliString("XZ", 1j), 0.1, np.ones(4, dtype=complex))

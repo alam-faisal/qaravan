@@ -176,6 +176,28 @@ def apply_pauli_sum(
     return out
 
 
+def apply_pauli_rotation(
+    pauli: PauliString,
+    theta: float,
+    vector: np.ndarray,
+    sector: np.ndarray | None = None,
+) -> np.ndarray:
+    """exp(-i θ P)|v⟩ = cos(θc)|v⟩ - i sin(θc) P₀|v⟩ for P = c·P₀, via apply_pauli_sum.
+
+    pauli: its coefficient c must be real, so that θ·P is Hermitian; same convention as RZ.
+    sector: as in apply_pauli_sum, exact only when P₀ preserves the sector.
+    """
+    if abs(pauli.coeff.imag) > 1e-12:
+        raise ValueError(
+            f"Rotation generator must be Hermitian; got coefficient {pauli.coeff}."
+        )
+    angle = theta * pauli.coeff.real
+    unit = PauliSum([PauliString(pauli.string)])
+    return np.cos(angle) * vector - 1j * np.sin(angle) * apply_pauli_sum(
+        unit, vector, sector
+    )
+
+
 # === Statevector ===
 
 

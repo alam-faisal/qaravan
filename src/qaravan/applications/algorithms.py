@@ -47,7 +47,7 @@ def ground_state(
         sector = _number_sector(hamiltonian.num_sites, fixed_particle_number)
 
     if method == "lanczos":
-        return _matrix_free_lanczos(hamiltonian, 1, sector, True)
+        return _sparse_lanczos(hamiltonian, 1, sector, True)
     matrix = (
         hamiltonian.to_matrix()
         if sector is None
@@ -73,7 +73,7 @@ def spectrum(
         sector = _number_sector(hamiltonian.num_sites, fixed_particle_number)
 
     if method == "lanczos":
-        return _matrix_free_lanczos(hamiltonian, num_eigenvalues, sector, False)
+        return _sparse_lanczos(hamiltonian, num_eigenvalues, sector, False)
     matrix = (
         hamiltonian.to_matrix()
         if sector is None
@@ -358,25 +358,28 @@ def _embed(
     return Statevector(array=full_vec)
 
 
-def _matrix_free_lanczos(
+def _sparse_lanczos(
     hamiltonian: Hamiltonian,
     num_eigenvalues: int | None,
     sector: np.ndarray | None,
     return_eigenvectors: bool,
 ):
-    """Lanczos over an implicit H: every matvec is apply_pauli_sum, so nothing ever allocates
-    2^n x 2^n. O(num_terms * D) time and O(D) memory per matvec, for D the sector dimension.
+    """Lanczos without a dense H. In a sector, H is a sparse matrix built once; on the full space,
+    every matvec is apply_pauli_sum, so nothing ever allocates 2^n x 2^n.
 
     Krylov vectors live in the sector itself, so restricting shrinks the whole solve.
     """
     pauli_sum = hamiltonian.as_observable()
-    dim = 2**hamiltonian.num_sites if sector is None else len(sector)
-    operator = LinearOperator(
-        (dim, dim),
-        matvec=lambda vector: apply_pauli_sum(pauli_sum, vector, sector),
-        # complex even for a real-coefficient H: i^n_Y makes every Y-bearing term's phase so
-        dtype=complex,
-    )
+    if sector is not None:
+        operator = pauli_sum.to_sparse_sector_matrix(sector)
+    else:
+        dim = 2**hamiltonian.num_sites
+        operator = LinearOperator(
+            (dim, dim),
+            matvec=lambda vector: apply_pauli_sum(pauli_sum, vector),
+            # complex even for a real-coefficient H: i^n_Y makes every Y-bearing term's phase so
+            dtype=complex,
+        )
     evals, evecs = _lanczos(operator, num_eigenvalues, return_eigenvectors, "lanczos")
     if not return_eigenvectors:
         return evals

@@ -4,6 +4,7 @@ from __future__ import annotations
 from functools import reduce
 import numpy as np
 import stim
+from scipy.sparse import coo_matrix, csr_matrix
 from qaravan.core._repr import (
     as_math,
     elide,
@@ -140,9 +141,13 @@ class PauliSum(Observable):
 
     def to_sector_matrix(self, sector: np.ndarray) -> np.ndarray:
         """Restrict to ascending basis indices; exact only when the operator preserves the sector."""
+        return self.to_sparse_sector_matrix(sector).toarray()
+
+    def to_sparse_sector_matrix(self, sector: np.ndarray) -> csr_matrix:
+        """to_sector_matrix as a scipy CSR matrix: at most one entry per term and sector basis state."""
         dim = len(sector)
-        out = np.zeros((dim, dim), dtype=complex)
         cols = np.arange(dim)
+        kept_rows, kept_cols, kept_values = [], [], []
         for term in self.terms:
             x_mask, z_mask, n_y = term.bitmasks()
             images = sector ^ x_mask
@@ -152,9 +157,17 @@ class PauliSum(Observable):
             # cancel on the out-of-sector images and add on the in-sector ones. Dropping is
             # exact because <i|H|j> = 0 for i outside the sector and j inside.
             inside = sector[rows] == images
-            phase = term.coeff * (1j**n_y) * (-1.0) ** np.bitwise_count(sector & z_mask)
-            out[rows[inside], cols[inside]] += phase[inside]
-        return out
+            odd = (np.bitwise_count(sector & z_mask) & 1).astype(bool)
+            phase = term.coeff * (1j**n_y) * np.where(odd, -1.0, 1.0)
+            kept_rows.append(rows[inside])
+            kept_cols.append(cols[inside])
+            kept_values.append(phase[inside])
+        entries = (
+            np.concatenate(kept_values),
+            (np.concatenate(kept_rows), np.concatenate(kept_cols)),
+        )
+        # converting to CSR sums the entries that several terms put in the same place
+        return coo_matrix(entries, shape=(dim, dim), dtype=complex).tocsr()
 
     def as_pauli_sum(self) -> PauliSum:
         return self

@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 import stim
+from scipy.sparse import issparse
 from qaravan.core.observable import (
     Magnetization,
 )
@@ -291,6 +292,18 @@ def test_xx_and_yy_cancel_outside_the_sector():
     pairing = PauliSum([PauliString("XX", 1.0), PauliString("YY", 1.0)]).to_matrix()
     np.testing.assert_allclose(pairing[0b11, 0b00], 0.0, atol=1e-14)
     np.testing.assert_allclose(pairing[0b10, 0b01], 2.0, atol=1e-14)
+
+
+def test_sparse_sector_matrix_matches_dense_then_slice_and_stores_at_most_one_entry_per_term_and_state():
+    """Catches the sparse form diverging from the dense reference (e.g. entries that share a place
+    not being summed) and a dense fallback, which would store dim^2 entries."""
+    pauli_sum = _hopping_sum(6)
+    sector = _popcount_sector(6, 3)
+    sparse = pauli_sum.to_sparse_sector_matrix(sector)
+    assert issparse(sparse)
+    assert sparse.nnz <= len(pauli_sum.terms) * len(sector) < len(sector) ** 2
+    reference = pauli_sum.to_matrix()[np.ix_(sector, sector)]
+    np.testing.assert_allclose(sparse.toarray(), reference, atol=1e-12)
 
 
 def test_to_sector_matrix_is_hermitian_and_complex():
